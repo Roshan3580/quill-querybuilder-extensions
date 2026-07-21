@@ -5,6 +5,9 @@ Composable, **date-only** dynamic-filter extensions for
 [`@react-querybuilder/datetime`](https://www.npmjs.com/package/@react-querybuilder/datetime)
 relative-value model and Day.js adapter.
 
+**[Live demo](https://quill-querybuilder-extensions.vercel.app/)**
+· **[Design rationale](./DESIGN.md)**
+
 The assignment: extend react-querybuilder with two user-friendly custom filter
 types — **dynamic date ranges** (named presets) and **multiselect string
 filters** — with minimal, clean configuration that augments (rather than

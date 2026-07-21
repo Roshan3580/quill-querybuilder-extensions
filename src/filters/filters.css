@@ -1,0 +1,15 @@
+/* Minimal layout for the composed date-preset editor. The actual controls are
+   rendered by the injected base value editor (or a design-system adapter), so
+   this file only arranges them. Kept scoped to extension-specific class names to
+   avoid colliding with adapter packages. */
+
+.qbx-date-preset {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.qbx-date-preset-days {
+  display: inline-flex;
+}

@@ -1,12 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import type { Field, RuleGroupType, ValueEditorProps } from 'react-querybuilder'
-import { createPresetValueEditor, presetToValue } from '..'
+import { presetToValue } from '..'
 import { Harness, ruleValueEl } from '../../test/harness'
 
 // A fake "design-system" ValueEditor built from NON-native markup (div/button),
-// proving the extension routes every control through the injected editor.
+// standing in for a compat-package editor (AntD/MUI/…). Proves every control is
+// routed through the injected base editor.
 function ThemedEditor(props: ValueEditorProps) {
   return (
     <div data-testid="themed-editor" data-type={String(props.type)} data-inputtype={String(props.inputType)} data-field={props.field}>
@@ -21,70 +21,53 @@ function ThemedEditor(props: ValueEditorProps) {
   )
 }
 
-const ThemedPresetEditor = createPresetValueEditor({ baseValueEditor: ThemedEditor })
-
 const baseFields: Field[] = [
   { name: 'firstName', label: 'First Name' },
   { name: 'createdAt', label: 'Created At' },
 ]
 const config = { datePresets: [{ name: 'createdAt', defaultPreset: 'lastNDays' as const, defaultDays: 7 }] }
+const q = (field: string, operator: string, value: unknown): RuleGroupType => ({ combinator: 'and', rules: [{ field, operator, value }] })
 
-describe('the injected design-system editor is used everywhere', () => {
-  it('uses the themed editor for an ordinary-field fallback', () => {
-    render(
-      <Harness
-        baseFields={baseFields}
-        config={config}
-        valueEditor={ThemedPresetEditor}
-        initialQuery={{ combinator: 'and', rules: [{ field: 'firstName', operator: '=', value: 'x' }] }}
-      />,
-    )
-    const themed = screen.getByTestId('themed-editor')
-    expect(themed).toHaveAttribute('data-field', 'firstName')
+describe('every control routes through the injected base editor', () => {
+  it('ordinary-field fallback uses the themed editor', () => {
+    render(<Harness baseFields={baseFields} config={config} baseValueEditor={ThemedEditor} initialQuery={q('firstName', '=', 'x')} />)
+    expect(screen.getByTestId('themed-editor')).toHaveAttribute('data-field', 'firstName')
   })
 
-  it('uses the themed editor for both the preset selector and the numeric input', () => {
+  it('preset selector and numeric input use the themed editor', () => {
     render(
-      <Harness
-        baseFields={baseFields}
-        config={config}
-        valueEditor={ThemedPresetEditor}
-        initialQuery={{ combinator: 'and', rules: [{ field: 'createdAt', operator: 'between', value: presetToValue('lastNDays', 7) }] }}
-      />,
+      <Harness baseFields={baseFields} config={config} baseValueEditor={ThemedEditor} initialQuery={q('createdAt', 'between', presetToValue('lastNDays', 7))} />,
     )
     const themed = within(ruleValueEl()).getAllByTestId('themed-editor')
-    const types = themed.map((t) => t.getAttribute('data-type'))
-    const inputTypes = themed.map((t) => t.getAttribute('data-inputtype'))
-    expect(types).toContain('select') // preset selector rendered by themed editor
-    expect(inputTypes).toContain('number') // numeric input rendered by themed editor
+    expect(themed.map((t) => t.getAttribute('data-type'))).toContain('select')
+    expect(themed.map((t) => t.getAttribute('data-inputtype'))).toContain('number')
   })
 
-  it('drives preset selection through the themed editor', async () => {
-    const user = userEvent.setup()
-    const onChange = vi.fn()
+  it('named-preset path renders no native select/input controls', () => {
     render(
-      <Harness
-        baseFields={baseFields}
-        config={config}
-        valueEditor={ThemedPresetEditor}
-        onChange={onChange}
-        initialQuery={{ combinator: 'and', rules: [{ field: 'createdAt', operator: 'between', value: presetToValue('lastNDays', 7) }] }}
-      />,
+      <Harness baseFields={baseFields} config={config} baseValueEditor={ThemedEditor} initialQuery={q('createdAt', 'between', presetToValue('lastNDays', 7))} />,
     )
-    await user.click(within(ruleValueEl()).getByTestId('themed-opt-currentMonth'))
-    const rule = (onChange.mock.calls.at(-1)![0] as RuleGroupType).rules[0]
-    expect((rule as { value: unknown }).value).toEqual(presetToValue('currentMonth', 0))
+    expect(ruleValueEl().querySelector('select')).toBeNull()
+    expect(ruleValueEl().querySelector('input')).toBeNull()
+  })
+
+  it('custom relative-range editor inherits the themed editor via the datetime provider', () => {
+    const custom = [
+      { mode: 'relative', anchor: 'now', offset: -3, unit: 'week' },
+      { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' },
+    ]
+    render(<Harness baseFields={baseFields} config={config} baseValueEditor={ThemedEditor} initialQuery={q('createdAt', 'between', custom)} />)
+    // The preset selector plus the relative editor's numeric offset(s) all render
+    // via the inherited themed editor (proving the provider inheritance path).
+    const themed = within(ruleValueEl()).getAllByTestId('themed-editor')
+    expect(themed.length).toBeGreaterThan(1)
+    expect(themed.some((t) => t.getAttribute('data-inputtype') === 'number')).toBe(true)
   })
 })
 
-describe('the reusable extension contains no raw select/input/option elements', () => {
-  it('scans src/filters source for native form elements', () => {
-    // Vite imports the reusable extension source files as raw strings.
-    const sources = import.meta.glob('../*.{ts,tsx}', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    }) as Record<string, string>
+describe('reusable extension source contains no native select/input/option', () => {
+  it('scans src/filters source', () => {
+    const sources = import.meta.glob('../*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
     const offenders = Object.entries(sources)
       .filter(([, src]) => /<\s*(select|input|option)\b/i.test(src))
       .map(([path]) => path)

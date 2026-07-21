@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@react-querybuilder/datetime": "^8.20.2",
+    "dayjs": "^1.11.21",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-querybuilder": "^8.20.2"

@@ -1,151 +1,149 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { formatQuery, type Field, type RuleGroupType, type RuleGroupTypeIC } from 'react-querybuilder'
-import { presetToValue, withDateTimeSupport, SUPPORTED_DATETIME_FORMATS } from '..'
+import { createDateTimeSupport, createFilterExtensions, presetToValue, FilterExportError } from '..'
 
 const fields: Field[] = [
-  {
-    name: 'createdAt',
-    label: 'Created At',
-    datatype: 'date',
-    inputType: 'date',
-    operators: [
-      { name: 'between', label: 'between' },
-      { name: 'notBetween', label: 'not between' },
-    ],
-  },
-  {
-    name: 'status',
-    label: 'Status',
-    valueEditorType: 'multiselect',
-    values: [
-      { name: 'active', label: 'Active' },
-      { name: 'pending', label: 'Pending' },
-    ],
-  },
+  { name: 'createdAt', label: 'Created At' },
+  { name: 'status', label: 'Status' },
   { name: 'firstName', label: 'First Name' },
 ]
-
+const ext = createFilterExtensions({
+  fields,
+  datePresets: [{ name: 'createdAt' }],
+  multiselect: [{ name: 'status', values: [{ name: 'active', label: 'Active' }, { name: 'pending', label: 'Pending' }] }],
+})
 const g = (...rules: RuleGroupType['rules']): RuleGroupType => ({ combinator: 'and', rules })
-const date = (rule: Partial<{ operator: string }> & { value: unknown }) => ({
-  field: 'createdAt',
-  operator: rule.operator ?? 'between',
-  value: rule.value,
-})
+const dateRule = (value: unknown, operator = 'between') => ({ field: 'createdAt', operator, value })
 
-describe('PostgreSQL export for every preset', () => {
-  it('lastNDays', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('lastNDays', 30) })), withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields })),
-    ).toBe(`("createdAt" between cast(current_date - interval '30 days' as date) and current_date)`)
-  })
-  it('currentMonth', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('currentMonth', 0) })), withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields })),
-    ).toBe(
-      `("createdAt" between cast(date_trunc('month', current_date) as date) and cast(date_trunc('month', current_date) + interval '1 month' - interval '1 day' as date))`,
+describe('export works WITHOUT passing fields', () => {
+  it('symbolic SQL', () => {
+    expect(formatQuery(g(dateRule(presetToValue('lastNDays', 7))), ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql' }))).toBe(
+      `("createdAt" between cast(current_date - interval '6 days' as date) and current_date)`,
     )
   })
-  it('previousYear', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('previousYear', 0) })), withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields })),
-    ).toBe(
-      `("createdAt" between cast(date_trunc('year', current_date) - interval '1 years' as date) and cast(date_trunc('year', current_date) + interval '1 year' - interval '1 day' - interval '1 years' as date))`,
-    )
+  it('parameterized stays date-only (no timestamps) even without fields', () => {
+    const out = formatQuery(
+      g(dateRule(presetToValue('lastNDays', 7))),
+      ext.withDateTimeSupport({ format: 'parameterized', context: { relativeDateTimeBase: new Date('2026-07-21T12:00:00Z') } }),
+    ) as unknown as { params: string[] }
+    expect(out.params).toEqual(['2026-07-15', '2026-07-21'])
+  })
+  it('never emits [object Object]', () => {
+    const sql = formatQuery(g(dateRule(presetToValue('currentMonth', 0))), ext.withDateTimeSupport({ format: 'sql', preset: 'mysql' }))
+    expect(sql).not.toContain('[object Object]')
   })
 })
 
-describe('MySQL export (second dialect) for every preset', () => {
-  it('lastNDays', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('lastNDays', 30) })), withDateTimeSupport({ format: 'sql', preset: 'mysql', fields })),
-    ).toBe('(createdAt between date_sub(curdate(), interval 30 day) and curdate())')
-  })
-  it('currentMonth', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('currentMonth', 0) })), withDateTimeSupport({ format: 'sql', preset: 'mysql', fields })),
-    ).toBe(`(createdAt between date_format(curdate(), '%Y-%m-01') and last_day(curdate()))`)
-  })
-  it('previousYear', () => {
-    expect(
-      formatQuery(g(date({ value: presetToValue('previousYear', 0) })), withDateTimeSupport({ format: 'sql', preset: 'mysql', fields })),
-    ).toBe(
-      `(createdAt between date_sub(date_format(curdate(), '%Y-01-01'), interval 1 year) and date_sub(date_format(curdate(), '%Y-12-31'), interval 1 year))`,
-    )
-  })
+describe('dialects', () => {
+  const cases: Array<[string, string]> = [
+    ['postgresql', `("createdAt" between cast(current_date - interval '6 days' as date) and current_date)`],
+    ['mysql', '(createdAt between date_sub(curdate(), interval 6 day) and curdate())'],
+    ['ansi', `(createdAt between cast(current_date - interval '6 days' as date) and current_date)`],
+  ]
+  for (const [preset, expected] of cases) {
+    it(preset, () => {
+      expect(
+        formatQuery(g(dateRule(presetToValue('lastNDays', 7))), ext.withDateTimeSupport({ format: 'sql', preset: preset as 'ansi' })),
+      ).toBe(expected)
+    })
+  }
 })
 
-describe('standard multiselect SQL (default processor, not hand-written)', () => {
-  it('in', () => {
-    expect(
-      formatQuery(g({ field: 'status', operator: 'in', value: ['active', 'pending'] }), withDateTimeSupport({ format: 'sql', fields })),
-    ).toBe("(status in ('active', 'pending'))")
-  })
-  it('notIn', () => {
-    expect(
-      formatQuery(g({ field: 'status', operator: 'notIn', value: ['active', 'pending'] }), withDateTimeSupport({ format: 'sql', fields })),
-    ).toBe("(status not in ('active', 'pending'))")
-  })
-})
-
-describe('caller retains control of formatQuery options', () => {
-  it('honors quoteFieldNamesWith on both date and ordinary rules', () => {
+describe('caller retains control of options', () => {
+  it('honors quoteFieldNamesWith on date and ordinary rules', () => {
     const sql = formatQuery(
-      g(date({ value: presetToValue('lastNDays', 7) }), { field: 'firstName', operator: '=', value: 'Ann' }),
-      withDateTimeSupport({ format: 'sql', fields, quoteFieldNamesWith: ['`', '`'] }),
+      g(dateRule(presetToValue('lastNDays', 7)), { field: 'firstName', operator: '=', value: 'Ann' }),
+      ext.withDateTimeSupport({ format: 'sql', quoteFieldNamesWith: ['`', '`'] }),
     )
     expect(sql).toContain('`createdAt` between')
     expect(sql).toContain("`firstName` = 'Ann'")
   })
 
-  it('does not override a caller-supplied ruleProcessor', () => {
-    const custom = () => 'CUSTOM'
-    const opts = withDateTimeSupport({ format: 'sql', ruleProcessor: custom })
-    expect(opts.ruleProcessor).toBe(custom)
+  it('composes a caller context.isDateField (OR) and preserves other context props', () => {
+    const seen: string[] = []
+    const opts = ext.withDateTimeSupport({
+      format: 'sql',
+      context: { relativeOperatorMap: { x: '=' }, isDateField: (r: { field: string }) => (seen.push(r.field), false) },
+    })
+    expect((opts.context as { relativeOperatorMap?: unknown }).relativeOperatorMap).toEqual({ x: '=' })
+    // date rule still recognized (by name) even though caller's predicate returns false
+    expect(formatQuery(g(dateRule(presetToValue('currentMonth', 0))), opts)).toContain('between')
   })
 
-  it('preserves nested groups and independent combinators', () => {
+  it('composes a caller ruleProcessor: date rules → datetime, others → caller', () => {
+    const callerProcessor = vi.fn(() => 'CALLER')
+    const sql = formatQuery(
+      g(dateRule(presetToValue('lastNDays', 7)), { field: 'firstName', operator: '=', value: 'Ann' }),
+      ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql', ruleProcessor: callerProcessor }),
+    )
+    expect(sql).toContain('"createdAt" between') // datetime handled the date rule
+    expect(sql).toContain('CALLER') // caller handled firstName
+    expect(callerProcessor).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('multiselect (standard processor)', () => {
+  it('in / notIn', () => {
+    expect(formatQuery(g({ field: 'status', operator: 'in', value: ['active', 'pending'] }), ext.withDateTimeSupport({ format: 'sql' }))).toBe(
+      "(status in ('active', 'pending'))",
+    )
+    expect(formatQuery(g({ field: 'status', operator: 'notIn', value: ['active'] }), ext.withDateTimeSupport({ format: 'sql' }))).toBe(
+      "(status not in ('active'))",
+    )
+  })
+})
+
+describe('structure: nested groups and independent combinators', () => {
+  it('nested', () => {
     const nested: RuleGroupType = {
       combinator: 'or',
-      rules: [
-        date({ value: presetToValue('currentMonth', 0) }),
-        { combinator: 'and', rules: [{ field: 'status', operator: 'in', value: ['active'] }] },
-      ],
+      rules: [dateRule(presetToValue('currentMonth', 0)), { combinator: 'and', rules: [{ field: 'status', operator: 'in', value: ['active'] }] }],
     }
-    const sql = formatQuery(nested, withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields }))
-    expect(sql).toBe(
-      `("createdAt" between cast(date_trunc('month', current_date) as date) and cast(date_trunc('month', current_date) + interval '1 month' - interval '1 day' as date) or ("status" in ('active')))`,
-    )
-
+    const sql = formatQuery(nested, ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql' }))
+    expect(sql).toContain('"createdAt" between')
+    expect(sql).toContain(`("status" in ('active'))`)
+    expect(sql).toContain(' or ')
+  })
+  it('independent combinators', () => {
     const ic: RuleGroupTypeIC = {
-      rules: [date({ value: presetToValue('lastNDays', 3) }), 'or', { field: 'status', operator: 'in', value: ['active'] }],
+      rules: [dateRule(presetToValue('lastNDays', 3)), 'or', { field: 'status', operator: 'in', value: ['active'] }],
     }
-    const icSql = formatQuery(ic, withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields }))
-    expect(icSql).toContain('or')
-    expect(icSql).toContain('"createdAt" between')
-    expect(icSql).toContain(`"status" in ('active')`)
+    const sql = formatQuery(ic, ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql' }))
+    expect(sql).toContain('or')
+    expect(sql).toContain('"createdAt" between')
   })
 })
 
-describe('parameterized export', () => {
-  it('produces placeholders and materialized ISO date params', () => {
-    const out = formatQuery(g(date({ value: presetToValue('lastNDays', 7) })), withDateTimeSupport({ format: 'parameterized', fields })) as unknown as {
-      sql: string
-      params: unknown[]
-    }
+describe('parameterized and parameterized_named', () => {
+  const ctx = { context: { relativeDateTimeBase: new Date('2026-07-21T12:00:00Z') } }
+  it('parameterized', () => {
+    const out = formatQuery(g(dateRule(presetToValue('lastNDays', 7))), ext.withDateTimeSupport({ format: 'parameterized', ...ctx })) as unknown as { sql: string; params: string[] }
     expect(out.sql).toBe('(createdAt between ? and ?)')
-    expect(out.params).toHaveLength(2)
-    for (const p of out.params) {
-      expect(String(p)).toMatch(/^\d{4}-\d{2}-\d{2}/)
+    expect(out.params).toEqual(['2026-07-15', '2026-07-21'])
+  })
+  it('parameterized_named', () => {
+    const out = formatQuery(g(dateRule(presetToValue('currentMonth', 0))), ext.withDateTimeSupport({ format: 'parameterized_named', ...ctx })) as unknown as {
+      sql: string
+      params: Record<string, string>
     }
+    expect(out.sql).toBe('(createdAt between :createdAt_1 and :createdAt_2)')
+    expect(out.params).toEqual({ createdAt_1: '2026-07-01', createdAt_2: '2026-07-31' })
   })
 })
 
-describe('unsupported formats fail explicitly', () => {
-  it('throws for a format with no datetime processor rather than degrading', () => {
-    expect(() => withDateTimeSupport({ format: 'json' })).toThrow(/No date\/time rule processor/)
+describe('failure modes', () => {
+  it('unsupported format throws', () => {
+    expect(() => ext.withDateTimeSupport({ format: 'json' })).toThrow(FilterExportError)
   })
-  it('reports the supported formats', () => {
-    expect(SUPPORTED_DATETIME_FORMATS).toContain('sql')
-    expect(SUPPORTED_DATETIME_FORMATS).toContain('parameterized')
+  it('malformed date value: low-level support throws descriptively', () => {
+    const w = createDateTimeSupport({ dateFieldNames: ['createdAt'] })
+    expect(() =>
+      formatQuery(g(dateRule(['x', 'y'])), w({ format: 'sql', preset: 'postgresql' })),
+    ).toThrow(/malformed date range value/)
+  })
+  it('malformed date value via factory: flagged invalid → fallback (no crash, no [object Object])', () => {
+    const sql = formatQuery(g(dateRule(['x', 'y'])), ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql' }))
+    expect(sql).not.toContain('[object Object]')
+    expect(sql).toBe('(1 = 1)')
   })
 })

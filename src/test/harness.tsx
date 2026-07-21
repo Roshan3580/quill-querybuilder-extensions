@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react'
+import { useState, type ComponentType, type ReactNode } from 'react'
 import {
   QueryBuilder,
   ValueEditor,
@@ -6,49 +6,70 @@ import {
   type RuleGroupType,
   type ValueEditorProps,
 } from 'react-querybuilder'
-import { configureFilterFields, createPresetValueEditor } from '../filters'
-import type { FilterFieldsConfig } from '../filters'
+import { createFilterExtensions } from '../filters'
+import type { DatePresetFieldConfig, MultiselectFieldConfig } from '../filters'
 
-/** A default preset value editor composed over the stock ValueEditor. */
-export const DefaultPresetValueEditor = createPresetValueEditor({ baseValueEditor: ValueEditor })
+export interface HarnessConfig {
+  datePresets?: DatePresetFieldConfig[]
+  multiselect?: MultiselectFieldConfig[]
+}
 
 /**
- * Controlled QueryBuilder harness for tests: owns query state, exposes the latest
- * query via `onChange`, and wires the composed value editor + configured fields.
+ * Controlled QueryBuilder harness for tests: builds a full extension via
+ * `createFilterExtensions`, wraps in the extension Provider, owns query state,
+ * and exposes the latest query via `onChange`.
  */
 export function Harness({
   baseFields,
   config,
   initialQuery,
-  valueEditor = DefaultPresetValueEditor,
+  baseValueEditor = ValueEditor,
+  listsAsArrays = true,
   onChange,
 }: {
   baseFields: Field[]
-  config: FilterFieldsConfig
+  config: HarnessConfig
   initialQuery: RuleGroupType
-  valueEditor?: ComponentType<ValueEditorProps>
+  baseValueEditor?: ComponentType<ValueEditorProps>
+  listsAsArrays?: boolean
   onChange?: (q: RuleGroupType) => void
 }) {
-  const fields = configureFilterFields(baseFields, config)
-  const [query, setQuery] = useState<RuleGroupType>(initialQuery)
-  return (
-    <QueryBuilder
-      fields={fields}
-      query={query}
-      controlElements={{ valueEditor }}
-      onQueryChange={(q) => {
-        setQuery(q)
-        onChange?.(q)
-      }}
-      listsAsArrays
-    />
+  const [filters] = useState(() =>
+    createFilterExtensions({
+      fields: baseFields,
+      datePresets: config.datePresets,
+      multiselect: config.multiselect,
+      baseValueEditor,
+    }),
   )
+  const [query, setQuery] = useState<RuleGroupType>(initialQuery)
+  const Provider = filters.Provider
+  return (
+    <Provider>
+      <QueryBuilder
+        fields={filters.fields}
+        query={query}
+        controlElements={{ valueEditor: filters.ValueEditor }}
+        onQueryChange={(q) => {
+          setQuery(q)
+          onChange?.(q)
+        }}
+        listsAsArrays={listsAsArrays}
+      />
+    </Provider>
+  )
+}
+
+/** Wrap arbitrary children in an extension Provider built from a base editor. */
+export function withProvider(baseValueEditor: ComponentType<ValueEditorProps>, children: ReactNode) {
+  const filters = createFilterExtensions({ fields: [], baseValueEditor })
+  const Provider = filters.Provider
+  return <Provider>{children}</Provider>
 }
 
 /**
  * The value-editor container for the (single) rule in a rendered builder.
- * Prefers the composed date-preset wrapper when present, else the stock
- * `.rule-value` element.
+ * Prefers the composed date-preset wrapper when present, else `.rule-value`.
  */
 export function ruleValueEl(): HTMLElement {
   const el = document.querySelector('.qbx-date-preset') ?? document.querySelector('.rule-value')

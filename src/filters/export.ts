@@ -1,90 +1,92 @@
-import type { ExportFormat, FormatQueryOptions, RuleProcessor } from 'react-querybuilder'
-import { datetimeRuleProcessorJsonLogic } from '@react-querybuilder/datetime'
-import {
-  datetimeRuleProcessorCEL,
-  datetimeRuleProcessorCypher,
-  datetimeRuleProcessorDrizzle,
-  datetimeRuleProcessorElasticSearch,
-  datetimeRuleProcessorGremlin,
-  datetimeRuleProcessorJSONata,
-  datetimeRuleProcessorLDAP,
-  datetimeRuleProcessorMongoDB,
-  datetimeRuleProcessorMongoDBQuery,
-  datetimeRuleProcessorNL,
-  datetimeRuleProcessorParameterized,
-  datetimeRuleProcessorPrisma,
-  datetimeRuleProcessorSPARQL,
-  datetimeRuleProcessorSQL,
-  datetimeRuleProcessorSequelize,
-  datetimeRuleProcessorSpEL,
-  datetimeRuleProcessorTanStackDB,
-} from '@react-querybuilder/datetime/jsdate'
-
-/**
- * The date/time rule processors, bound to the zero-dependency `jsdate` library
- * API. These are the official `@react-querybuilder/datetime` processors — pass
- * one directly to `formatQuery` as `ruleProcessor`, or let
- * {@link withDateTimeSupport} pick the right one for you.
- */
-export {
-  datetimeRuleProcessorSQL,
-  datetimeRuleProcessorParameterized,
-} from '@react-querybuilder/datetime/jsdate'
-
-/** Map of export format → the matching datetime rule processor. */
-const RULE_PROCESSORS: Partial<Record<ExportFormat, RuleProcessor>> = {
-  sql: datetimeRuleProcessorSQL,
-  parameterized: datetimeRuleProcessorParameterized,
-  parameterized_named: datetimeRuleProcessorParameterized,
-  cel: datetimeRuleProcessorCEL,
-  spel: datetimeRuleProcessorSpEL,
-  jsonlogic: datetimeRuleProcessorJsonLogic,
-  mongodb: datetimeRuleProcessorMongoDB,
-  mongodb_query: datetimeRuleProcessorMongoDBQuery,
-  cypher: datetimeRuleProcessorCypher,
-  jsonata: datetimeRuleProcessorJSONata,
-  elasticsearch: datetimeRuleProcessorElasticSearch,
-  natural_language: datetimeRuleProcessorNL,
-  ldap: datetimeRuleProcessorLDAP,
-  drizzle: datetimeRuleProcessorDrizzle,
-  tanstack_db: datetimeRuleProcessorTanStackDB,
-  prisma: datetimeRuleProcessorPrisma,
-  sequelize: datetimeRuleProcessorSequelize,
-  sparql: datetimeRuleProcessorSPARQL,
-  gremlin: datetimeRuleProcessorGremlin,
-} as Partial<Record<ExportFormat, RuleProcessor>>
+import type { ExportFormat, FormatQueryOptions, RuleProcessor, RuleType } from 'react-querybuilder'
+import type { DateTimeSupportOptions } from './types'
+import { DATETIME_RULE_PROCESSORS } from './adapter'
+import { FilterExportError } from './errors'
+import { isValidBetweenValue } from './presets'
 
 /** Formats for which a datetime rule processor is available. */
-export const SUPPORTED_DATETIME_FORMATS = Object.keys(RULE_PROCESSORS) as ExportFormat[]
+export const SUPPORTED_DATETIME_FORMATS = Object.keys(DATETIME_RULE_PROCESSORS) as ExportFormat[]
+
+type IsDateFieldOpt = FormatQueryOptions['context'] extends infer C
+  ? C extends { isDateField?: infer T }
+    ? T
+    : unknown
+  : unknown
+
+/** Apply a caller-provided `context.isDateField` in all of its accepted forms. */
+function applyCallerIsDateField(v: unknown, rule: RuleType, opts: unknown): boolean {
+  if (v == null) return false
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'function') return !!(v as (r: RuleType, o: unknown) => unknown)(rule, opts)
+  const fieldData = (opts as { fieldData?: Record<string, unknown> } | undefined)?.fieldData
+  if (Array.isArray(v)) {
+    return v.some((cond) => Object.entries(cond as Record<string, unknown>).every(([k, val]) => fieldData?.[k] === val))
+  }
+  if (typeof v === 'object') {
+    return Object.entries(v as Record<string, unknown>).every(([k, val]) => fieldData?.[k] === val)
+  }
+  return false
+}
+
+const BETWEEN_OPS = new Set(['between', 'notbetween'])
 
 /**
- * Augment caller-supplied `formatQuery` options with date/time support, WITHOUT
- * discarding or narrowing any option. It only fills in `ruleProcessor` (choosing
- * the datetime processor that matches `options.format`) when the caller has not
- * supplied one. Every other option — `format`, dialect `preset`,
- * `quoteFieldNamesWith`, `fieldIdentifierSeparator`, `parseNumbers`, `validator`,
- * `context`, parameterization, etc. — is passed through unchanged.
+ * Create an options-augmenter bound to the configured dynamic-date field names.
+ * Export correctness no longer depends on the caller passing `fields`: date
+ * detection is driven by the configured names via a composed `context.isDateField`.
  *
- * Ordinary and multiselect rules are handled by the standard processors (the
- * datetime processor delegates them); only date rules get date/time treatment.
- *
- * @throws if `format` has no datetime processor, rather than silently degrading.
- *
- * @example
- * formatQuery(query, withDateTimeSupport({ format: 'sql', preset: 'postgresql', fields }))
+ * Behavior:
+ * - Composes `context.isDateField` = (configured date field) OR (caller's isDateField).
+ * - Routes configured date rules through the official datetime processor, and all
+ *   other rules through the caller's `ruleProcessor` (or normal defaults if none).
+ * - Preserves every other option and context property untouched.
+ * - Validates configured date `between`/`notBetween` values before export and
+ *   throws a descriptive {@link FilterExportError} for malformed values (so the
+ *   datetime processor can never crash internally or emit `[object Object]`).
+ * - Throws for a `format` with no datetime processor.
  */
-export function withDateTimeSupport(options: FormatQueryOptions = {}): FormatQueryOptions {
-  if (options.ruleProcessor) return options
+export function createDateTimeSupport({ dateFieldNames, defaultFields }: DateTimeSupportOptions) {
+  const dateFields = new Set(dateFieldNames)
 
-  const format = (options.format ?? 'sql') as ExportFormat
-  const ruleProcessor = RULE_PROCESSORS[format]
-  if (!ruleProcessor) {
-    throw new Error(
-      `[filters] No date/time rule processor for format "${format}". ` +
-        `Supported: ${SUPPORTED_DATETIME_FORMATS.join(', ')}. ` +
-        `Pass an explicit \`ruleProcessor\` to override.`,
-    )
+  return function withDateTimeSupport(options: FormatQueryOptions = {}): FormatQueryOptions {
+    const format = (options.format ?? 'sql') as ExportFormat
+    const datetimeProcessor = DATETIME_RULE_PROCESSORS[format]
+    if (!datetimeProcessor) {
+      throw new FilterExportError(
+        `no date/time rule processor for format "${format}". Supported: ${SUPPORTED_DATETIME_FORMATS.join(', ')}. ` +
+          `Pass an explicit ruleProcessor to override.`,
+      )
+    }
+
+    const callerIsDateField = (options.context as { isDateField?: IsDateFieldOpt } | undefined)?.isDateField
+    const composedIsDateField = (rule: RuleType, opts: unknown): boolean =>
+      dateFields.has(rule.field) || applyCallerIsDateField(callerIsDateField, rule, opts)
+
+    const callerRuleProcessor = options.ruleProcessor
+    const composedRuleProcessor: RuleProcessor = (rule, opts, meta) => {
+      if (dateFields.has(rule.field)) {
+        const op = String(rule.operator).toLowerCase()
+        if (BETWEEN_OPS.has(op) && !isValidBetweenValue(rule.value)) {
+          throw new FilterExportError(
+            `field "${rule.field}" has a malformed date range value: ${JSON.stringify(rule.value)}. ` +
+              `Expected a two-element array of relative bounds with known anchors/units.`,
+          )
+        }
+        return datetimeProcessor(rule, opts, meta)
+      }
+      if (callerRuleProcessor) return callerRuleProcessor(rule, opts, meta)
+      // No caller processor: the datetime processor delegates non-date rules to
+      // the standard default processor, preserving normal behavior.
+      return datetimeProcessor(rule, opts, meta)
+    }
+
+    return {
+      ...options,
+      // Default to the configured (decorated) fields so date-only materialization
+      // is preserved for parameterized formats even when the caller omits `fields`.
+      fields: options.fields ?? defaultFields,
+      ruleProcessor: composedRuleProcessor,
+      context: { ...options.context, isDateField: composedIsDateField },
+    }
   }
-
-  return { ...options, ruleProcessor }
 }

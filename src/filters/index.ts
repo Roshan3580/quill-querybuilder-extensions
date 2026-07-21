@@ -1,27 +1,25 @@
 /**
- * Composable react-querybuilder filter extensions ("augment, don't replace").
+ * Composable, date-only dynamic-filter extensions for react-querybuilder
+ * ("augment, don't replace"), built on `@react-querybuilder/datetime` (Day.js).
  *
- * - {@link configureFilterFields} decorates existing `Field[]` in place-safe,
- *   non-mutating fashion, enabling named date-range presets and native
- *   multiselect on specific fields.
- * - {@link createPresetValueEditor} builds a value editor that composes with the
- *   consumer's own base `ValueEditor` (or a design-system adapter's editor).
- * - {@link withDateTimeSupport} augments `formatQuery` options with the official
- *   `@react-querybuilder/datetime` processors without narrowing any option.
+ * High-level entry point: {@link createFilterExtensions}. Lower-level pieces are
+ * exported for advanced composition.
  */
-export { configureFilterFields } from './configureFilterFields'
-export { createPresetValueEditor } from './createPresetValueEditor'
-export {
-  withDateTimeSupport,
-  SUPPORTED_DATETIME_FORMATS,
-  datetimeRuleProcessorSQL,
-  datetimeRuleProcessorParameterized,
-} from './export'
+export { createFilterExtensions } from './createFilterExtensions'
+export { configureFilterFields, type ConfigureConfig } from './configureFilterFields'
+export { createPresetValueEditor, type CreatePresetValueEditorOptions } from './createPresetValueEditor'
+export { createFilterProvider } from './provider'
+export { createDateTimeSupport, SUPPORTED_DATETIME_FORMATS } from './export'
+export { dateTimeAPI } from './adapter'
+export { composeValidators, makeDateValidator, multiselectValidator } from './validate'
+export { FilterConfigurationError, FilterExportError } from './errors'
 export {
   presetToValue,
   detectPreset,
-  normalizeDays,
+  parseDays,
   isValidDays,
+  isValidBetweenValue,
+  isValidBound,
   presetNeedsNumber,
   PRESET_LABELS,
   ALL_PRESETS,
@@ -32,15 +30,19 @@ export {
   DEFAULT_MAX_DAYS,
 } from './presets'
 
+// The datetime provider is re-exported for consumers who compose their own tree.
+export { QueryBuilderDateTime } from '@react-querybuilder/datetime/ui'
+
 export type {
   DatePresetName,
   DetectedPreset,
   DateRangeValue,
   DatePresetFieldConfig,
   MultiselectFieldConfig,
-  FilterFieldsConfig,
   DatePresetFieldMeta,
-  CreatePresetValueEditorOptions,
   DecoratedField,
+  FilterExtensionsConfig,
+  FilterExtensions,
+  DateTimeSupportOptions,
 } from './types'
 export { DATE_PRESET_META_KEY } from './types'

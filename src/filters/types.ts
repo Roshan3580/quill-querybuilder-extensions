@@ -103,13 +103,6 @@ export interface FilterExtensions {
 export interface DateTimeSupportOptions {
   /** Field names treated as dynamic date fields (drives `context.isDateField`). */
   dateFieldNames: readonly string[]
-  /**
-   * Fields to default `options.fields` to when the caller omits them. Supplying
-   * the decorated fields (which carry `datatype: 'date'`) preserves date-only
-   * materialization for parameterized formats without requiring the caller to
-   * pass `fields` at export time.
-   */
-  defaultFields?: Field[]
 }
 
 export type { RuleValidator, RuleGroupTypeAny }

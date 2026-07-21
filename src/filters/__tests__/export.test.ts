@@ -131,19 +131,51 @@ describe('parameterized and parameterized_named', () => {
   })
 })
 
-describe('failure modes', () => {
-  it('unsupported format throws', () => {
+describe('failure modes — fail closed, unified across both APIs', () => {
+  const lowLevel = createDateTimeSupport({ dateFieldNames: ['createdAt'] })
+  const both: Array<[string, (o: Parameters<typeof ext.withDateTimeSupport>[0]) => ReturnType<typeof ext.withDateTimeSupport>]> = [
+    ['factory', ext.withDateTimeSupport],
+    ['low-level', lowLevel],
+  ]
+  const malformed: Array<[string, unknown]> = [
+    ['malformed array', 'garbage'],
+    ['missing bound', [presetToValue('lastNDays', 7)[0]]],
+    ['reversed relative', [{ mode: 'relative', anchor: 'now', offset: 0, unit: 'day' }, { mode: 'relative', anchor: 'now', offset: -6, unit: 'day' }]],
+    ['unknown anchor', [{ mode: 'relative', anchor: 'startOfDecade', offset: 0, unit: 'day' }, { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' }]],
+    ['unknown unit', [{ mode: 'relative', anchor: 'now', offset: -1, unit: 'fortnight' }, { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' }]],
+    ['invalid mode', [{ mode: 'weird', anchor: 'now', offset: 0, unit: 'day' }, { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' }]],
+    ['non-finite offset', [{ mode: 'relative', anchor: 'now', offset: Infinity, unit: 'day' }, { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' }]],
+    ['malformed absolute', ['not-a-date', '2020-01-01']],
+    ['reversed absolute', ['2020-12-31', '2020-01-01']],
+  ]
+
+  it('unsupported format throws FilterExportError', () => {
     expect(() => ext.withDateTimeSupport({ format: 'json' })).toThrow(FilterExportError)
   })
-  it('malformed date value: low-level support throws descriptively', () => {
-    const w = createDateTimeSupport({ dateFieldNames: ['createdAt'] })
-    expect(() =>
-      formatQuery(g(dateRule(['x', 'y'])), w({ format: 'sql', preset: 'postgresql' })),
-    ).toThrow(/malformed date range value/)
-  })
-  it('malformed date value via factory: flagged invalid → fallback (no crash, no [object Object])', () => {
-    const sql = formatQuery(g(dateRule(['x', 'y'])), ext.withDateTimeSupport({ format: 'sql', preset: 'postgresql' }))
-    expect(sql).not.toContain('[object Object]')
-    expect(sql).toBe('(1 = 1)')
-  })
+
+  for (const [apiName, withDT] of both) {
+    for (const [caseName, value] of malformed) {
+      it(`${apiName}: rejects ${caseName} with FilterExportError (field + reason), never (1 = 1)/[object Object]`, () => {
+        let error: unknown
+        try {
+          formatQuery(g(dateRule(value)), withDT({ format: 'sql', preset: 'postgresql' }))
+        } catch (e) {
+          error = e
+        }
+        expect(error).toBeInstanceOf(FilterExportError)
+        expect((error as Error).message).toContain('createdAt') // field name
+        expect((error as Error).message).toMatch(/malformed|reversed|resolve/) // reason
+      })
+    }
+    it(`${apiName}: still exports a valid custom relative range`, () => {
+      const custom = [
+        { mode: 'relative', anchor: 'now', offset: -21, unit: 'day' },
+        { mode: 'relative', anchor: 'now', offset: 0, unit: 'day' },
+      ]
+      const sql = formatQuery(g(dateRule(custom)), withDT({ format: 'sql', preset: 'postgresql' }))
+      expect(sql).toBe(`("createdAt" between cast(current_date - interval '21 days' as date) and current_date)`)
+      expect(sql).not.toContain('[object Object]')
+      expect(sql).not.toBe('(1 = 1)')
+    })
+  }
 })

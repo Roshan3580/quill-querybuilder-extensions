@@ -236,8 +236,12 @@ scope** so the returned components keep a stable identity.
 - The date adapter is Day.js (local-time date-only formatting). Timezone of
   symbolic SQL is the database's; materialization uses the runtime timezone (pin
   `context.relativeDateTimeBase` for deterministic output).
-- A malformed relative value is flagged invalid by the field validator (exported
-  as react-querybuilder's fallback expression); the lower-level
-  `createDateTimeSupport` throws a `FilterExportError` instead.
+- A configured date rule whose value is malformed, reversed, or otherwise
+  unsafe to export **fails closed**: export throws a `FilterExportError`
+  identifying the field, operator, and reason. It never matches everything
+  (`(1 = 1)`), never emits `[object Object]` or malformed SQL, and never lets the
+  datetime processor crash. This policy is identical for the high-level
+  `withDateTimeSupport` and the lower-level `createDateTimeSupport`. Valid custom
+  relative ranges still export normally.
 
 See [DESIGN.md](DESIGN.md) for the design process and rationale.

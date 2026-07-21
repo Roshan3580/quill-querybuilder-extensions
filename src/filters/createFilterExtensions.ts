@@ -47,7 +47,7 @@ export function createFilterExtensions(config: FilterExtensionsConfig): FilterEx
     fields,
     ValueEditor: createPresetValueEditor({ baseValueEditor: base }),
     Provider: createFilterProvider(base),
-    withDateTimeSupport: createDateTimeSupport({ dateFieldNames, defaultFields: fields }),
+    withDateTimeSupport: createDateTimeSupport({ dateFieldNames }),
     dateFieldNames,
   }
 }

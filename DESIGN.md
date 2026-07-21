@@ -82,10 +82,16 @@ augmented `formatQuery` options with the official datetime processors (from
 - **Export without `fields`.** `withDateTimeSupport` composes `context.isDateField`
   from the configured names (OR-ing any caller predicate), composes the caller's
   `ruleProcessor` (date rules → datetime processor, others → caller/default), and
-  defaults `options.fields` to the decorated (date-only) fields so parameterized
-  output keeps date-only precision. Malformed values throw a `FilterExportError`
-  (or, via the factory's field validators, are flagged invalid → the standard
-  fallback expression). No path emits `[object Object]`.
+  injects validator-free `datatype: 'date'` descriptors for the date fields so
+  parameterized output keeps date-only precision without letting `formatQuery`
+  pre-validate date rules into a fallback.
+- **Fail closed on bad date values (unified).** The rule processor validates every
+  configured date rule before delegating — structural checks (two valid bounds,
+  known anchors/units, finite offsets, ISO absolute strings) plus a reversed-bounds
+  check (resolved with the Day.js adapter) — and throws a `FilterExportError` naming
+  the field, operator, and reason. This is identical for both the high-level
+  `withDateTimeSupport` and the low-level `createDateTimeSupport`. No path emits
+  `(1 = 1)`, `[object Object]`, malformed SQL, or an internal datetime crash.
 - **Provider wiring.** The `Provider` merges the base editor into context
   (`getCompatContextProvider`) and wraps `QueryBuilderDateTime`, so the
   custom-range `RelativeDateTimeValueEditor` inherits the same design-system
@@ -144,7 +150,9 @@ consumers keep their existing fields, their design-system adapter, their own
 - **Custom-range theming** relies on the consumer mounting the `Provider` (and, for
   a compat adapter, its provider). An alternative would be to expose the inherited
   editor context directly if the datetime package made it public.
-- **Malformed-value policy** differs by entry point (factory → validation fallback;
-  low-level helper → throw). A single unified policy could be chosen.
+- **Malformed-value policy** is now unified: both entry points fail closed with a
+  `FilterExportError`. An alternative (emit a documented "matches nothing"
+  expression instead of throwing) was considered and rejected in favor of surfacing
+  the error to the caller.
 - **Adapter choice** is Day.js; Luxon would allow first-class timezone pinning if
   timestamp support is added later.

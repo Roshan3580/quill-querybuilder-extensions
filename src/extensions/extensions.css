@@ -1,0 +1,17 @@
+/* Minimal styling for the custom editors. A consuming application is expected
+   to provide its own design-system components; these are just sane defaults. */
+
+.rqbx-daterange {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rqbx-daterange-days {
+  width: 5rem;
+}
+
+.rqbx-multiselect {
+  min-width: 10rem;
+  min-height: 4.5rem;
+}

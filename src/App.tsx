@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   QueryBuilder,
   ValueEditor,
@@ -8,8 +8,9 @@ import {
   type RuleType,
 } from 'react-querybuilder'
 import 'react-querybuilder/dist/query-builder.css'
-import { createFilterExtensions } from './filters'
+import { createFilterExtensions, presetToValue } from './filters'
 import './filters/filters.css'
+import './demo.css'
 
 // --- 1. Start from an ORDINARY react-querybuilder Field[] --------------------
 // `email` carries extra properties (validator, inputType, custom metadata) and is
@@ -46,7 +47,16 @@ const filters = createFilterExtensions({
   baseValueEditor: ValueEditor,
 })
 
-const initialQuery: RuleGroupType = { combinator: 'and', rules: [] }
+/** Seeded example: "Created At within the last 7 days" AND "Status in [active, pending]". */
+const seededQuery = (): RuleGroupType => ({
+  combinator: 'and',
+  rules: [
+    { field: 'createdAt', operator: 'between', value: presetToValue('lastNDays', 7) },
+    { field: 'status', operator: 'in', value: ['active', 'pending'] },
+  ],
+})
+const emptyQuery = (): RuleGroupType => ({ combinator: 'and', rules: [] })
+
 const byName = new Map(filters.fields.map((f) => [f.name, f]))
 
 /** Walk the query and collect field-validator failures for display. */
@@ -68,63 +78,143 @@ function collectIssues(group: RuleGroupType): string[] {
   return issues
 }
 
-function App() {
-  const [query, setQuery] = useState<RuleGroupType>(initialQuery)
+type BadgeKind = 'dynamic' | 'snapshot' | 'state'
 
-  const sqlPostgres = useMemo(
-    () => formatQuery(query, filters.withDateTimeSupport({ format: 'sql', preset: 'postgresql' })),
-    [query],
+function OutputCard({
+  title,
+  badge,
+  badgeKind,
+  note,
+  scroll,
+  testId,
+  children,
+}: {
+  title: string
+  badge: string
+  badgeKind: BadgeKind
+  note?: string
+  scroll: 'x' | 'y'
+  testId: string
+  children: ReactNode
+}) {
+  const headingId = `${testId}-heading`
+  return (
+    <section className="card" aria-labelledby={headingId}>
+      <div className="card-head">
+        <h2 id={headingId}>{title}</h2>
+        <span className={`badge badge-${badgeKind}`}>{badge}</span>
+      </div>
+      {note ? <p className="card-note">{note}</p> : null}
+      <pre
+        className={scroll === 'x' ? 'output output-sql' : 'output output-json'}
+        data-testid={testId}
+        aria-label={`${title} output`}
+        tabIndex={0}
+      >
+        {children}
+      </pre>
+    </section>
   )
-  const sqlMySql = useMemo(
-    () => formatQuery(query, filters.withDateTimeSupport({ format: 'sql', preset: 'mysql' })),
-    [query],
-  )
-  const parameterized = useMemo(
-    () => formatQuery(query, filters.withDateTimeSupport({ format: 'parameterized' })),
-    [query],
-  )
+}
+
+const SYMBOLIC_NOTE = 'Symbolic SQL: evaluated by the database when the query runs.'
+const PARAMETERIZED_NOTE =
+  'Parameterized: relative dates are materialized when exported. Regenerate when the current date changes.'
+
+function App() {
+  const [query, setQuery] = useState<RuleGroupType>(seededQuery)
+
+  const sqlPostgres = useMemo(() => formatQuery(query, filters.withDateTimeSupport({ format: 'sql', preset: 'postgresql' })), [query])
+  const sqlMySql = useMemo(() => formatQuery(query, filters.withDateTimeSupport({ format: 'sql', preset: 'mysql' })), [query])
+  const parameterized = useMemo(() => formatQuery(query, filters.withDateTimeSupport({ format: 'parameterized' })), [query])
   const issues = useMemo(() => collectIssues(query), [query])
 
   return (
-    <main style={{ maxWidth: 900, margin: '2rem auto', padding: '0 1rem' }}>
-      <h1>Query Builder Demo (Attempt 3 — final)</h1>
-      <p>
-        Ordinary passthrough field (Email, custom validator + metadata), a
-        date-only dynamic field (Created At), and a native multiselect field (Status).
-      </p>
+    <div className="demo">
+      <header className="demo-header">
+        <h1>Composable Query Builder Filters</h1>
+        <p className="demo-subtitle">
+          Dynamic date presets and native multiselect filters built entirely through React Query
+          Builder&rsquo;s public extension APIs.
+        </p>
+        <ul className="demo-badges" aria-label="Highlights">
+          <li>React Query Builder 8.20.2</li>
+          <li>Dynamic date presets</li>
+          <li>Native multiselect</li>
+          <li>Multi-dialect export</li>
+        </ul>
+      </header>
 
-      <filters.Provider>
-        <QueryBuilder
-          fields={filters.fields}
-          controlElements={{ valueEditor: filters.ValueEditor }}
-          query={query}
-          onQueryChange={setQuery}
-          listsAsArrays
-        />
-      </filters.Provider>
+      <div className="demo-grid">
+        {/* Left: editor */}
+        <section className="demo-col" aria-label="Query editor">
+          <div className="card">
+            <div className="card-head">
+              <h2>Query editor</h2>
+            </div>
+            <div className="demo-actions">
+              <button type="button" className="btn btn-primary" onClick={() => setQuery(seededQuery())}>
+                Reset example
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setQuery(emptyQuery())}>
+                Clear query
+              </button>
+            </div>
 
-      <h2>Validation status</h2>
-      <pre data-testid="validation-output">{issues.length ? issues.join('\n') : 'All rules valid'}</pre>
+            <filters.Provider>
+              <div className="qb-wrap">
+                <QueryBuilder
+                  fields={filters.fields}
+                  controlElements={{ valueEditor: filters.ValueEditor }}
+                  query={query}
+                  onQueryChange={setQuery}
+                  listsAsArrays
+                />
+              </div>
+            </filters.Provider>
 
-      <h2>SQL — PostgreSQL (symbolic; evaluated by the database)</h2>
-      <pre data-testid="sql-postgres">{sqlPostgres}</pre>
+            <p className="demo-hint">
+              Tip: Hold Cmd on macOS or Ctrl on Windows/Linux to select multiple status values.
+            </p>
 
-      <h2>SQL — MySQL (symbolic; evaluated by the database)</h2>
-      <pre data-testid="sql-mysql">{sqlMySql}</pre>
+            <div className="validation" role="status" aria-live="polite" aria-label="Validation status">
+              <h3>Validation</h3>
+              {issues.length === 0 ? (
+                <p className="validation-ok" data-testid="validation-output">
+                  <span aria-hidden="true">✓ </span>All rules valid
+                </p>
+              ) : (
+                <ul className="validation-errors" data-testid="validation-output">
+                  {issues.map((issue, i) => (
+                    <li key={i}>
+                      <span aria-hidden="true">⚠ </span>
+                      <span className="sr-label">Invalid — </span>
+                      {issue}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
 
-      <h2>Parameterized</h2>
-      <p>
-        <em>
-          Note: parameterized output <strong>materializes</strong> relative dates at export
-          time — it is a snapshot for the current time and must be regenerated when the
-          current date changes.
-        </em>
-      </p>
-      <pre data-testid="sql-parameterized">{JSON.stringify(parameterized, null, 2)}</pre>
-
-      <h2>Query (JSON)</h2>
-      <pre data-testid="json-output">{JSON.stringify(query, null, 2)}</pre>
-    </main>
+        {/* Right: export output */}
+        <section className="demo-col" aria-label="Export output">
+          <OutputCard title="PostgreSQL" badge="Dynamic" badgeKind="dynamic" note={SYMBOLIC_NOTE} scroll="x" testId="sql-postgres">
+            {sqlPostgres}
+          </OutputCard>
+          <OutputCard title="MySQL" badge="Dynamic" badgeKind="dynamic" note={SYMBOLIC_NOTE} scroll="x" testId="sql-mysql">
+            {sqlMySql}
+          </OutputCard>
+          <OutputCard title="Parameterized" badge="Snapshot" badgeKind="snapshot" note={PARAMETERIZED_NOTE} scroll="y" testId="sql-parameterized">
+            {JSON.stringify(parameterized, null, 2)}
+          </OutputCard>
+          <OutputCard title="Query JSON" badge="State" badgeKind="state" note="Controlled query state." scroll="y" testId="json-output">
+            {JSON.stringify(query, null, 2)}
+          </OutputCard>
+        </section>
+      </div>
+    </div>
   )
 }
 

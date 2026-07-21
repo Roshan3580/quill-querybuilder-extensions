@@ -1,0 +1,267 @@
+/* Demo-only presentation styles (not part of the reusable extension).
+   Plain CSS, no framework, no external fonts, no animations. */
+
+:root {
+  --demo-bg: #f4f6f9;
+  --demo-card: #ffffff;
+  --demo-ink: #0f172a; /* dark navy */
+  --demo-ink-soft: #475569;
+  --demo-accent: #2563eb; /* blue */
+  --demo-accent-ink: #ffffff;
+  --demo-border: #e2e8f0;
+  --demo-ok: #15803d;
+  --demo-warn: #b45309;
+  --demo-radius: 10px;
+}
+
+body {
+  margin: 0;
+  background: var(--demo-bg);
+  color: var(--demo-ink);
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+}
+
+.demo {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+
+/* Header ------------------------------------------------------------------ */
+.demo-header {
+  margin-bottom: 1.5rem;
+}
+.demo-header h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.75rem;
+  color: var(--demo-ink);
+}
+.demo-subtitle {
+  margin: 0 0 1rem;
+  max-width: 60ch;
+  color: var(--demo-ink-soft);
+}
+.demo-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.demo-badges li {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--demo-accent);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+}
+
+/* Layout ------------------------------------------------------------------ */
+.demo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.demo-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .demo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Cards ------------------------------------------------------------------- */
+.card {
+  background: var(--demo-card);
+  border: 1px solid var(--demo-border);
+  border-radius: var(--demo-radius);
+  padding: 1.1rem 1.15rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.card-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.card-note {
+  margin: 0 0 0.6rem;
+  font-size: 0.8rem;
+  color: var(--demo-ink-soft);
+}
+
+/* Badges on output cards -------------------------------------------------- */
+.badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.badge-dynamic {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.badge-snapshot {
+  color: var(--demo-warn);
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.badge-state {
+  color: var(--demo-ink-soft);
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+/* Actions ----------------------------------------------------------------- */
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+.btn {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+  border: 1px solid var(--demo-border);
+}
+.btn-primary {
+  background: var(--demo-accent);
+  color: var(--demo-accent-ink);
+  border-color: var(--demo-accent);
+}
+.btn-primary:hover {
+  background: #1d4ed8;
+}
+.btn-secondary {
+  background: #ffffff;
+  color: var(--demo-ink);
+}
+.btn-secondary:hover {
+  background: #f8fafc;
+}
+
+/* Visible keyboard focus everywhere -------------------------------------- */
+.demo :focus-visible,
+.qb-wrap :focus-visible {
+  outline: 2px solid var(--demo-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Hint + validation ------------------------------------------------------- */
+.demo-hint {
+  margin: 0.9rem 0 0;
+  font-size: 0.82rem;
+  color: var(--demo-ink-soft);
+  background: #f8fafc;
+  border: 1px dashed var(--demo-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+}
+.validation {
+  margin-top: 1rem;
+  border-top: 1px solid var(--demo-border);
+  padding-top: 0.75rem;
+}
+.validation h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+.validation-ok {
+  margin: 0;
+  color: var(--demo-ok);
+  font-weight: 600;
+}
+.validation-errors {
+  margin: 0;
+  padding-left: 1rem;
+  color: var(--demo-warn);
+  font-weight: 600;
+}
+.sr-label {
+  /* Kept in the a11y tree; makes invalidity textual, not color-only. */
+  font-weight: 700;
+}
+
+/* Output panes ------------------------------------------------------------ */
+.output {
+  margin: 0;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  padding: 0.85rem 0.95rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+}
+.output-sql {
+  overflow-x: auto;
+  white-space: pre; /* horizontal scroll instead of wrapping */
+}
+.output-json {
+  max-height: 320px;
+  overflow: auto; /* internally scrollable with a reasonable max height */
+  white-space: pre;
+}
+
+/* Query builder spacing & controls --------------------------------------- */
+.qb-wrap .queryBuilder {
+  border: 1px solid var(--demo-border);
+  border-radius: 8px;
+  padding: 0.85rem;
+  background: #fbfdff;
+}
+.qb-wrap .ruleGroup {
+  border: 1px solid var(--demo-border);
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 0.6rem;
+}
+.qb-wrap .rule,
+.qb-wrap .ruleGroup-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.3rem 0;
+}
+.qb-wrap select,
+.qb-wrap input,
+.qb-wrap button {
+  font: inherit;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--demo-ink);
+}
+.qb-wrap button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.qb-wrap button:hover {
+  border-color: var(--demo-accent);
+  color: var(--demo-accent);
+}
